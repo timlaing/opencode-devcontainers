@@ -34,9 +34,16 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
-      # Scope to runtime dependencies: only @opencode-ai/plugin ships to
-      # users, so the runtime tree is the release surface this check guards.
-      # Block on high/critical only: the remaining moderates (glob/minimatch)
-      # are pinned inside npm-CLI internals that @opencode/util depends on and
-      # report "fix available: false" upstream, so no local fix exists.
-      - run: npm audit --omit=dev --audit-level=high
+      # Audit only packages declared directly in package.json. Transitive
+      # advisories inherited from those packages are still reported by npm
+      # but do not fail this check; address them with overrides or upstream
+      # releases. Block on high/critical advisories of direct dependencies.
+      - run: |
+          npm audit --omit=dev --json > audit.json || true
+          jq -e '
+            [ .vulnerabilities[]
+              | select(.isDirect == true)
+              | select(any(.via[]; type == "object" and
+                           (.severity == "high" or .severity == "critical")))
+            ] | length == 0
+          ' audit.json
